@@ -5,7 +5,7 @@ metadata:
   namespace: argocd
 spec:
   writeBackConfig:
-    method: git
+    method: "git:secret:argocd/ssh-git-creds"
     gitConfig:
       branch: main
       writeBackTarget: "kustomization:."

@@ -45,9 +45,11 @@ spec:
         app: ai-devops-api
     spec:
       serviceAccountName: ai-devops-api
+      imagePullSecrets:
+        - name: github-registry
       containers:
         - name: api
-          image: traipoap/local-k8s-ai-agent:v3
+          image: ghcr.io/traipoap/local-k8s-ai-agent:v3
           ports:
             - containerPort: 8000
           env:
