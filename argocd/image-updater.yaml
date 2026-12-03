@@ -14,7 +14,10 @@ spec:
     - namePattern: "local-k8s-ai-agent"
       images:
         - alias: api
-          imageName: traipoap/local-k8s-ai-agent
+          imageName: ghcr.io/traipoap/local-k8s-ai-agent
           commonUpdateSettings:
             updateStrategy: newest-build
             allowTags: "regexp:^[0-9a-f]{7}$"
+          # manifestTargets:
+          #   kustomize:
+          #     name: "ghcr.io/traipoap/frontend"
