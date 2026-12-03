@@ -9,7 +9,7 @@ spec:
     gitConfig:
       repository: "git@github.com:traipoap/local-k8s-ai-agent.git"
       branch: main
-      writeBackTarget: "kustomization:."
+      writeBackTarget: "kustomization:k8s"
   applicationRefs:
     - namePattern: "local-k8s-ai-agent"
       images:
@@ -17,7 +17,4 @@ spec:
           imageName: ghcr.io/traipoap/local-k8s-ai-agent
           commonUpdateSettings:
             updateStrategy: newest-build
-            allowTags: "regexp:^[0-9a-f]{7}$"
-          # manifestTargets:
-          #   kustomize:
-          #     name: "ghcr.io/traipoap/frontend"
+            allowTags: "regexp:^[0-9a-f]{7,40}$"
