@@ -12,7 +12,7 @@ app = FastAPI(title="Local K8s AI Agent")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://ollama:11434")
-MODEL = os.getenv("MODEL", "mistral")
+MODEL = os.getenv("MODEL", "qwen3.5:4b")
 DEFAULT_NAMESPACE = os.getenv("DEFAULT_NAMESPACE", "ai-devops")
 
 SYSTEM_PROMPT = """You are a DevOps assistant specializing in Kubernetes.

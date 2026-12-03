@@ -202,8 +202,8 @@ $form.addEventListener("submit", async (e) => {
   $q.disabled = $send.disabled = true;
   const thinking = addMsg(
     mode === "diagnose"
-      ? "Reading cluster state and reasoning... (can take 1-2 minutes on CPU)"
-      : "Thinking... (can take 1-2 minutes on CPU)",
+      ? "Reading cluster state and reasoning... (can take a few second on GTX-1060)"
+      : "Thinking... (can take a few second on GTX-1060)",
     "bot",
     "thinking"
   );
