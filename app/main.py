@@ -110,7 +110,7 @@ def gather_namespace_context(namespace: str) -> str:
         events = []
 
     if events:
-        parts.append(f"\n## Recent events (last 10)")
+        parts.append("\n## Recent events (last 10)")
         recent = sorted(events, key=lambda e: e.last_timestamp or e.event_time or "", reverse=True)[:10]
         for e in recent:
             parts.append(f"- [{e.type}] {e.reason} ({e.involved_object.kind}/{e.involved_object.name}): {e.message}")
