@@ -270,9 +270,9 @@ jobs:
           echo "tag=$SHA_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
-      - name: Build image for scanning (amd64, load into daemon)
+      - name: Build image for scanning
         run: |
           docker buildx build \
             --platform linux/amd64 \
@@ -312,7 +312,7 @@ jobs:
           sarif_file: trivy-results.sarif
           category: trivy-image
 
-      - name: Build and push (linux/amd64)
+      - name: Push image to GHCR
         if: success()
         run: |
           docker push ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
