@@ -1,11 +1,12 @@
+import os
+
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
-import httpx
-import os
+from pydantic import BaseModel
 
 app = FastAPI(title="Local K8s AI Agent")
 
@@ -110,7 +111,7 @@ def gather_namespace_context(namespace: str) -> str:
         events = []
 
     if events:
-        parts.append(f"\n## Recent events (last 10)")
+        parts.append("\n## Recent events (last 10)")
         recent = sorted(events, key=lambda e: e.last_timestamp or e.event_time or "", reverse=True)[:10]
         for e in recent:
             parts.append(f"- [{e.type}] {e.reason} ({e.involved_object.kind}/{e.involved_object.name}): {e.message}")
@@ -147,4 +148,3 @@ async def list_models():
     async with httpx.AsyncClient(timeout=10.0) as c:
         resp = await c.get(f"{OLLAMA_URL}/api/tags")
         return resp.json()
-

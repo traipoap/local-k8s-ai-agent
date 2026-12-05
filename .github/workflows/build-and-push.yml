@@ -11,9 +11,17 @@ on:
       - main
     paths:
       - 'app/**'
+      - 'k8s/**'
+      - 'argocd/**'
+      - 'policy/**'
       - 'Dockerfile'
       - '.github/workflows/build-and-push.yml'
   workflow_dispatch:
+
+# Serialize runs per branch so rapid pushes to develop don't race on main
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -22,6 +30,7 @@ jobs:
   gitleaks:
     name: Gitleaks Secret Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -36,11 +45,90 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  test:
+    name: Test (pytest + ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            app/requirements.txt
+            app/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r app/requirements.txt -r app/requirements-dev.txt
+
+      - name: Ruff lint
+        run: ruff check --fix app/
+
+      - name: Pytest with coverage
+        working-directory: app
+        run: python -m pytest tests/ -v --cov=. --cov-report=term-missing
+
+  audit:
+    name: Dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install pip-audit
+        run: pip install pip-audit
+
+      - name: Audit dependencies
+        run: pip-audit -r app/requirements.txt
+
+  policy:
+    name: Policy-as-code (conftest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install conftest
+        run: go install github.com/open-policy-agent/conftest@latest
+
+      - name: Add GOPATH bin to PATH
+        run: echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Render manifests
+        run: kubectl kustomize k8s > rendered.yaml
+
+      # WARN mode on purpose: existing findings (e.g. ollama :latest tag) are
+      # visible without blocking CD. Flip to --on-fail fail once addressed,
+      # then add this job to merge-to-main/build needs.
+      - name: Evaluate policies
+        run: conftest test rendered.yaml --policy policy/ --on-fail warn
+
   merge-to-main:
     name: Merge develop into main
-    needs: gitleaks
+    needs:
+      - gitleaks
+      - test
+      - audit
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     outputs:
@@ -70,18 +158,25 @@ jobs:
     needs:
       - gitleaks
       - merge-to-main
+      - test
+      - audit
     if: >-
       always() &&
       needs.gitleaks.result == 'success' &&
+      needs.test.result == 'success' &&
+      needs.audit.result == 'success' &&
       (
         needs.merge-to-main.result == 'success' ||
         github.event_name == 'workflow_dispatch' ||
         (github.event_name == 'push' && github.ref == 'refs/heads/main')
       )
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
+    outputs:
+      tag: ${{ steps.sha.outputs.tag }}
     steps:
       - name: Checkout main at target commit
         uses: actions/checkout@v6
@@ -110,6 +205,8 @@ jobs:
         run: |
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
+            --provenance mode=max \
+            --sbom=true \
             -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} \
             --push .
 
@@ -122,3 +219,43 @@ jobs:
             echo ""
             echo "ArgoCD Image Updater should pick this up within ~2 minutes and update \`k8s/kustomization.yaml\`."
           } >> "$GITHUB_STEP_SUMMARY"
+
+  scan:
+    name: Trivy image scan
+    needs:
+      - build
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Scan image (fail on CRITICAL/HIGH with available fixes)
+        run: |
+          docker run --rm aquasec/trivy:latest image \
+            --severity CRITICAL,HIGH \
+            --exit-code 1 \
+            --ignore-unfixed \
+            ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ needs.build.outputs.tag }}
+
+  sign:
+    name: Cosign sign (keyless OIDC)
+    needs:
+      - build
+      - scan
+    if: needs.build.result == 'success' && needs.scan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign image
+        run: cosign sign --yes ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ needs.build.outputs.tag }}
