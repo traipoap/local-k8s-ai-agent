@@ -348,7 +348,9 @@ jobs:
       contents: read
     steps:
       - name: Install cosign
-        uses: sigstore/cosign-installer@v3
+        uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign image
         run: cosign sign --yes ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ needs.build.outputs.tag }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
