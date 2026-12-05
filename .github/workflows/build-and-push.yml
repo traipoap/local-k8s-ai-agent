@@ -154,7 +154,7 @@ jobs:
         run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build image
+    name: Build, Scan and Push image
     needs:
       - gitleaks
       - merge-to-main
@@ -198,16 +198,41 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # Build amd64 into the docker daemon so trivy can scan it BEFORE anything
+      # reaches the registry. arm64 layers are not scanned (same Debian base +
+      # pure-Python deps => identical vuln surface in practice).
+      - name: Build image for scanning (amd64, load into daemon)
+        run: |
+          docker buildx build \
+            --platform linux/amd64 \
+            --load \
+            -t local-scan:${{ steps.sha.outputs.tag }} .
+
+      # Gate: fail the run on CRITICAL/HIGH findings with available fixes —
+      # nothing is pushed to GHCR unless this passes.
+      - name: Trivy scan (gate — blocks push on findings)
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image \
+            --severity CRITICAL,HIGH \
+            --exit-code 1 \
+            --ignore-unfixed \
+            local-scan:${{ steps.sha.outputs.tag }}
+
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
-      - name: Build (linux/amd64 + linux/arm64)
+      # Only reached when the scan gate passed. amd64 layers are cached from
+      # the scan build; arm64 is built here.
+      - name: Build and push multi-arch (linux/amd64 + linux/arm64)
         run: |
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
             --provenance mode=max \
             --sbom=true \
-            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .
+            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} \
+            --push .
 
       # Scan local image before push — if the gate fails, push is skipped.
       - name: Run Trivy vulnerability scanner (local image mode)
