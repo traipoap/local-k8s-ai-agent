@@ -154,7 +154,7 @@ jobs:
         run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build and push image
+    name: Build image
     needs:
       - gitleaks
       - merge-to-main
@@ -207,8 +207,50 @@ jobs:
             --platform linux/amd64,linux/arm64 \
             --provenance mode=max \
             --sbom=true \
-            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} \
-            .
+            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .
+
+      # Scan local image before push — if the gate fails, push is skipped.
+      - name: Run Trivy vulnerability scanner (local image mode)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'image'
+          scan-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          timeout: '10m'
+          # Block push on fixable HIGH/CRITICAL; set exit-code: '0' for report-only.
+          exit-code: '1'
+          limit-severities-for-sarif: true
+
+      # Trivy writes runs[].automationDetails.id, which overrides upload-sarif's
+      # `category`. Remove it so the unique category below is used (otherwise the
+      # second upload in this job is aborted as a duplicate tool/category).
+      - name: Normalize SARIF category (main image)
+        if: (success() || failure()) && hashFiles('trivy-results.sarif') != ''
+        run: |
+          jq 'del(.runs[].automationDetails.id)' trivy-results.sarif > trivy-results.sarif.tmp
+          mv trivy-results.sarif.tmp trivy-results.sarif
+
+      - name: Upload Trivy results to GitHub Security tab
+        # SARIF upload needs security-events: write, which Dependabot/fork PRs
+        # do not get (read-only token). Skip there instead of failing the job.
+        if: >-
+          (success() || failure()) &&
+          hashFiles('trivy-results.sarif') != '' &&
+          !(github.event_name == 'pull_request' &&
+            (github.event.pull_request.user.login == 'dependabot[bot]' ||
+             github.event.pull_request.head.repo.full_name != github.repository))
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-${{ inputs.service }}
+
+      - name: Push image
+        if: success() && inputs.push
+        run: docker push ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
 
       - name: Summary
         run: |
@@ -220,33 +262,10 @@ jobs:
             echo "ArgoCD Image Updater should pick this up within ~2 minutes and update \`k8s/kustomization.yaml\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  scan:
-    name: Trivy image scan
-    needs:
-      - build
-    if: needs.build.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      packages: read
-    steps:
-      - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-
-      - name: Scan image (fail on CRITICAL/HIGH with available fixes)
-        run: |
-          docker run --rm aquasec/trivy:latest image \
-            --severity CRITICAL,HIGH \
-            --exit-code 1 \
-            --ignore-unfixed \
-            ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ needs.build.outputs.tag }}
-
   sign:
     name: Cosign sign (keyless OIDC)
     needs:
       - build
-      - scan
     if: needs.build.result == 'success' && needs.scan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
