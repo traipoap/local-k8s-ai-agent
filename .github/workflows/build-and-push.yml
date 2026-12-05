@@ -279,28 +279,29 @@ jobs:
         with:
           version: 'v0.77.0'
           scan-type: 'image'
-          scan-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
+          image-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
           format: 'sarif'
           output: 'trivy-results.sarif'
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
           vuln-type: 'os,library'
-          timeout: '10m'
           exit-code: '1'
           limit-severities-for-sarif: true
 
       - name: Normalize SARIF category (main image)
         if: (success() || failure()) && hashFiles('trivy-results.sarif') != ''
         run: |
-          jq 'del(.runs[].automationDetails.id)' trivy-results.sarif > trivy-results.sarif.tmp
+          jq empty trivy-results.sarif
+          jq 'del(.runs[]?.automationDetails)' trivy-results.sarif > trivy-results.sarif.tmp
           mv trivy-results.sarif.tmp trivy-results.sarif
 
       - name: Upload Trivy results to GitHub Security tab
         if: >-
+          (success() || failure()) &&
           hashFiles('trivy-results.sarif') != '' &&
           !(github.event_name == 'pull_request' &&
             (github.event.pull_request.user.login == 'dependabot[bot]' ||
-              github.event.pull_request.head.repo.full_name != github.repository))
+             github.event.pull_request.head.repo.full_name != github.repository))
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
