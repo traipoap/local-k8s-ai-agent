@@ -11,22 +11,3 @@ images:
   - name: ghcr.io/traipoap/local-k8s-ai-agent
     newTag: 7fd6cb0
     newName: ghcr.io/traipoap/local-k8s-ai-agent
-
-patches:
-  - target:
-      group: gateway.networking.k8s.io/v1
-      version: v1
-      kind: Gateway
-      name: app-gateway
-      namespace: istio-system
-    patch: |-
-      - op: add
-        path: /spec/listeners/-
-        value:
-          name: http-agent
-          protocol: HTTP
-          port: 80
-          allowedRoutes:
-            namespaces:
-              from: All
-          hostname: agent.traipoap.com

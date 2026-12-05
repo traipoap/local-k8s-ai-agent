@@ -6,10 +6,13 @@ spec:
   parentRefs:
     - name: app-gateway
       namespace: istio-system
-      sectionName: http-agent
   hostnames:
     - agent.traipoap.com
   rules:
-    - backendRefs:
-        - name: ai-devops-api
-          port: 80
+  - matches:
+    - path:
+        type: PathPrefix
+        value: /
+    backendRefs:
+      - name: ai-devops-api
+        port: 80
