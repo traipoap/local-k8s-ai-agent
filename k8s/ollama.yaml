@@ -13,6 +13,8 @@ spec:
       labels:
         app: ollama
     spec:
+      securityContext:
+        readOnlyRootFilesystem: true
       nodeName: worker-1
       runtimeClassName: nvidia
       initContainers:
