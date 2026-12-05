@@ -266,7 +266,6 @@ jobs:
     name: Cosign sign (keyless OIDC)
     needs:
       - build
-      - scan
     if: needs.build.result == 'success' && needs.scan.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
