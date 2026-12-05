@@ -277,8 +277,8 @@ jobs:
           docker buildx build \
             --platform linux/amd64 \
             --load \
-            --provenance mode=max \
-            --sbom=true \
+            --provenance mode=false \
+            --sbom=false \
             -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .
 
       - name: Run Trivy vulnerability scanner
