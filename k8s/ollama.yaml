@@ -27,6 +27,8 @@ spec:
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
+          securityContext:
+            readOnlyRootFilesystem: true
       containers:
         - name: ollama
           image: ollama/ollama:latest
@@ -42,6 +44,8 @@ spec:
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
+          securityContext:
+            readOnlyRootFilesystem: true
       volumes:
         - name: ollama-data
           persistentVolumeClaim:
