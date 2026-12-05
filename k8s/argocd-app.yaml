@@ -6,7 +6,7 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://github.com/traipoap/local-k8s-ai-agent
+    repoURL: https://github.com/traipoap/local-k8s-ai-agent.git
     targetRevision: main
     path: k8s
   destination:
