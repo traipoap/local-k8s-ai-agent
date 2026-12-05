@@ -80,7 +80,7 @@ jobs:
         run: pip install -r app/requirements.txt -r app/requirements-dev.txt
 
       - name: Ruff lint
-        run: ruff check --fix app/
+        run: ruff check app/
 
       - name: Pytest with coverage
         working-directory: app
@@ -258,7 +258,6 @@ jobs:
           ref: main
 
       - name: Log in to GHCR
-        if: inputs.push
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
       - name: Compute 7-char SHA tag
@@ -277,6 +276,7 @@ jobs:
         run: |
           docker buildx build \
             --platform linux/amd64 \
+            --load \
             --provenance mode=max \
             --sbom=true \
             -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .
@@ -285,10 +285,13 @@ jobs:
         run: |
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD:/workspace" -w /workspace \
             aquasec/trivy:latest image \
             --severity CRITICAL,HIGH \
             --exit-code 1 \
             --ignore-unfixed \
+            --format sarif \
+            --output trivy-results.sarif \
             ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
 
       - name: Normalize SARIF category (main image)
@@ -307,10 +310,10 @@ jobs:
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
-          category: trivy-${{ inputs.service }}
+          category: trivy-image
 
       - name: Build and push (linux/amd64)
-        if: success() && inputs.push
+        if: success()
         run: |
           docker push ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
 
