@@ -288,27 +288,38 @@ jobs:
           exit-code: '1'
           limit-severities-for-sarif: true
 
-      - name: Normalize SARIF category (main image)
-        if: (success() || failure()) && hashFiles('trivy-results.sarif') != ''
+      - name: Validate & normalize Trivy SARIF
+        # always() is the documented step-level escape hatch: it runs even when
+        # the trivy gate above fails (exit-code 1 on findings) — exactly when we
+        # still want to publish results. Don't rely on step-level success()/failure().
+        if: always() && hashFiles('trivy-results.sarif') != ''
         run: |
-          jq empty trivy-results.sarif
+          # Degrade gracefully instead of hard-failing on malformed/empty output
+          if ! jq empty trivy-results.sarif 2>/dev/null; then
+            echo "::warning::trivy-results.sarif is not valid JSON — dropping it"
+            rm -f trivy-results.sarif
+            exit 0
+          fi
           jq 'del(.runs[]?.automationDetails)' trivy-results.sarif > trivy-results.sarif.tmp
           mv trivy-results.sarif.tmp trivy-results.sarif
 
       - name: Upload Trivy results to GitHub Security tab
+        # NOTE: upload-sarif needs code scanning enabled for the repo — private
+        # repos require GitHub Advanced Security, otherwise this step fails with
+        # 403 "Resource not accessible by integration" regardless of token scope.
         if: >-
-          (success() || failure()) &&
+          always() &&
           hashFiles('trivy-results.sarif') != '' &&
           !(github.event_name == 'pull_request' &&
             (github.event.pull_request.user.login == 'dependabot[bot]' ||
              github.event.pull_request.head.repo.full_name != github.repository))
-        uses: actions/upload-artifact@v5
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
           category: trivy-local-k8s-ai-agent
 
       - name: Print vulnerability table & enforce gate
-        if: (success() || failure()) && hashFiles('trivy-results.sarif') != ''
+        if: always() && hashFiles('trivy-results.sarif') != ''
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           version: 'v0.77.0'
