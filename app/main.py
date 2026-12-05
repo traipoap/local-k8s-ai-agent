@@ -1,11 +1,12 @@
+import os
+
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
 from kubernetes import client, config
 from kubernetes.client.exceptions import ApiException
-import httpx
-import os
+from pydantic import BaseModel
 
 app = FastAPI(title="Local K8s AI Agent")
 
@@ -147,4 +148,3 @@ async def list_models():
     async with httpx.AsyncClient(timeout=10.0) as c:
         resp = await c.get(f"{OLLAMA_URL}/api/tags")
         return resp.json()
-
