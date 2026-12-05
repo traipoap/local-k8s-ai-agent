@@ -279,7 +279,7 @@ jobs:
         with:
           version: 'v0.77.0'
           scan-type: 'image'
-          image-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
+          scan-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
           format: 'sarif'
           output: 'trivy-results.sarif'
           severity: 'HIGH,CRITICAL'
