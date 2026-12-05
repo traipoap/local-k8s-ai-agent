@@ -6,11 +6,9 @@ Run from the app/ directory:
 cwd must be app/ because main.py mounts StaticFiles(directory="static") relatively.
 """
 
+import main
 import pytest
 from fastapi.testclient import TestClient
-
-import main
-
 
 @pytest.fixture()
 def client():
