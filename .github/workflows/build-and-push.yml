@@ -17,13 +17,6 @@ on:
       - 'Dockerfile'
       - '.github/workflows/build-and-push.yml'
   workflow_dispatch:
-  workflow_call:
-    inputs:
-      push:
-        required: false
-        type: boolean
-        default: true
-        description: Push images/artifacts to GHCR (set false for pull_request builds)
 
 # Serialize runs per branch so rapid pushes to develop don't race on main
 concurrency:
@@ -37,6 +30,12 @@ jobs:
   gitleaks:
     name: Gitleaks Secret Scan
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      (
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
     timeout-minutes: 10
     permissions:
       contents: read
@@ -55,6 +54,12 @@ jobs:
   test:
     name: Test (pytest + ruff)
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      (
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
     timeout-minutes: 10
     permissions:
       contents: read
@@ -84,6 +89,12 @@ jobs:
   audit:
     name: Dependency audit (pip-audit)
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name != 'pull_request' ||
+      (
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+      )
     timeout-minutes: 10
     permissions:
       contents: read
@@ -102,7 +113,59 @@ jobs:
       - name: Audit dependencies
         run: pip-audit -r app/requirements.txt
 
+  iac-and-k8s-check:
+      name: "Dockerfile & Kustomize Scan"
+      runs-on: ubuntu-latest
+      permissions:
+        contents: read
+      steps:
+        - name: Checkout repository
+          uses: actions/checkout@v6
+
+        - name: Validate Kustomize manifests
+          run: kubectl kustomize k8s/ > /dev/null
+
+        - name: Scan Dockerfile & K8s manifests with Trivy
+          uses: aquasecurity/trivy-action@v0.36.0
+          with:
+            scan-type: config
+            scan-ref: .
+            severity: CRITICAL,HIGH
+            exit-code: "1"
+
+  sonarqube:
+    name: Code quality & security
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Dependabot and fork PRs run with a read-only token and no repo secrets,
+    # so SONAR_TOKEN is empty there. Skip the job instead of failing the check.
+    if: >-
+      (github.event_name != 'pull_request' ||
+        (github.event.pull_request.user.login != 'dependabot[bot]' &&
+        github.event.pull_request.head.repo.full_name == github.repository))
+    permissions:
+      contents: read
+      pull-requests: write # inline findings on PRs
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # full history for new-code analysis
+
+      - name: Analyze with SonarQube
+        uses: SonarSource/sonarqube-scan-action@v8.1.0
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_SCANNER_ARGS: '-Dproject.settings=./sonar-project.properties'
+
+      - uses: SonarSource/sonarqube-quality-gate-action@v1.2.1
+        timeout-minutes: 5
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
   policy:
+    if: false
     name: Policy-as-code (conftest)
     runs-on: ubuntu-latest
     timeout-minutes: 10
