@@ -277,6 +277,7 @@ jobs:
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@v0.36.0
         with:
+          version: 'v0.77.0'
           scan-type: 'image'
           scan-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
           format: 'sarif'
@@ -289,22 +290,34 @@ jobs:
           limit-severities-for-sarif: true
 
       - name: Normalize SARIF category (main image)
-        if: (success() || failure()) && hashFiles('trivy-results.sarif') != ''
+        if: hashFiles('trivy-results.sarif') != ''
         run: |
           jq 'del(.runs[].automationDetails.id)' trivy-results.sarif > trivy-results.sarif.tmp
           mv trivy-results.sarif.tmp trivy-results.sarif
 
       - name: Upload Trivy results to GitHub Security tab
         if: >-
-          (success() || failure()) &&
           hashFiles('trivy-results.sarif') != '' &&
           !(github.event_name == 'pull_request' &&
             (github.event.pull_request.user.login == 'dependabot[bot]' ||
-             github.event.pull_request.head.repo.full_name != github.repository))
+              github.event.pull_request.head.repo.full_name != github.repository))
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: trivy-results.sarif
-          category: trivy-${{ inputs.service }}
+          category: trivy-local-k8s-ai-agent
+
+      - name: Print vulnerability table & enforce gate
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          version: 'v0.77.0'
+          scan-type: 'image'
+          image-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
+          format: 'table'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          exit-code: '1'
 
       - name: Push image to GHCR
         if: success()
