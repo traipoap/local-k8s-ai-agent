@@ -302,7 +302,7 @@ jobs:
           !(github.event_name == 'pull_request' &&
             (github.event.pull_request.user.login == 'dependabot[bot]' ||
              github.event.pull_request.head.repo.full_name != github.repository))
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           sarif_file: trivy-results.sarif
           category: trivy-local-k8s-ai-agent
