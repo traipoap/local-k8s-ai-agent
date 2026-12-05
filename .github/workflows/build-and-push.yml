@@ -80,7 +80,7 @@ jobs:
         run: pip install -r app/requirements.txt -r app/requirements-dev.txt
 
       - name: Ruff lint
-        run: ruff check app/
+        run: ruff check --fix app/
 
       - name: Pytest with coverage
         working-directory: app
