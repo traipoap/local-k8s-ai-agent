@@ -1,0 +1,15 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: ai-devops-api
+spec:
+  parentRefs:
+    - name: app-gateway
+      namespace: istio-system
+      sectionName: http-agent
+  hostnames:
+    - agent.traipoap.com
+  rules:
+    - backendRefs:
+        - name: ai-devops-api
+          port: 80
