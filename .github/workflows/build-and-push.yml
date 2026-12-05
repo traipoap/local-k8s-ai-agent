@@ -1,8 +1,14 @@
 name: Build and Push Docker Image
 
 on:
+  pull_request:
+    branches:
+      - develop
+      - main
   push:
-    branches: [main]
+    branches:
+      - develop
+      - main
     paths:
       - 'app/**'
       - 'Dockerfile'
@@ -13,32 +19,98 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  gitleaks:
+    name: Gitleaks Secret Scan
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+      - name: Checkout code with full history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
-      - name: Compute short SHA
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  merge-to-main:
+    name: Merge develop into main
+    needs: gitleaks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      main_sha: ${{ steps.rev.outputs.sha }}
+    steps:
+      - name: Checkout main branch
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Merge develop into main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin develop
+          git merge origin/develop --no-edit -m "chore: merge develop into main"
+          git push origin main
+
+      - name: Record merged main SHA
+        id: rev
+        run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build and push image
+    needs:
+      - gitleaks
+      - merge-to-main
+    if: >-
+      always() &&
+      needs.gitleaks.result == 'success' &&
+      (
+        needs.merge-to-main.result == 'success' ||
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout main at target commit
+        uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Compute 7-char SHA tag
         id: sha
-        run: echo "short=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          SHA_TAG="${{ needs.merge-to-main.outputs.main_sha }}"
+          if [ -z "$SHA_TAG" ]; then
+            SHA_TAG=$(git rev-parse --short=7 HEAD)
+          fi
+          echo "tag=$SHA_TAG" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU for cross-arch builds
-        run: docker run --privileged --rm tonistiigi/binfmt:latest --install all
+        uses: docker/setup-qemu-action@v3
 
-      - name: Set up Buildx
-        run: |
-          docker buildx create --name multiarch --use
-          docker buildx inspect --bootstrap
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
-      - name: Log in to Docker Hub
-        run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login ghcr.io -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
       - name: Build and push (linux/amd64 + linux/arm64)
         run: |
           docker buildx build \
             --platform linux/amd64,linux/arm64 \
-            -t ghcr.io/"${{ secrets.DOCKERHUB_USERNAME }}/local-k8s-ai-agent:${{ steps.sha.outputs.short }}" \
+            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} \
             --push .
 
       - name: Summary
@@ -46,7 +118,7 @@ jobs:
           {
             echo "### Image pushed"
             echo ""
-            echo "\`${{ secrets.DOCKERHUB_USERNAME }}/local-k8s-ai-agent:${{ steps.sha.outputs.short }}\`"
+            echo "\`ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}\`"
             echo ""
-            echo "ArgoCD Image Updater should pick this up within ~2 minutes and update \`k8s/api.yaml\`."
+            echo "ArgoCD Image Updater should pick this up within ~2 minutes and update \`k8s/kustomization.yaml\`."
           } >> "$GITHUB_STEP_SUMMARY"
