@@ -4,6 +4,9 @@ metadata:
   name: local-k8s-ai-agent
   namespace: argocd
 spec:
+  commonUpdateSettings:
+    updateStrategy: newest-build
+    allowTags: "regexp:^[0-9a-f]{7,40}$"
   writeBackConfig:
     method: "git:secret:argocd/ssh-git-creds"
     gitConfig:
@@ -15,6 +18,6 @@ spec:
       images:
         - alias: api
           imageName: ghcr.io/traipoap/local-k8s-ai-agent
-          commonUpdateSettings:
-            updateStrategy: newest-build
-            allowTags: "regexp:^[0-9a-f]{7,40}$"
+          manifestTargets:
+            kustomize:
+              name: "ghcr.io/traipoap/local-k8s-ai-agent"
