@@ -5,8 +5,9 @@ resources:
   - ollama.yaml
   - api.yaml
   - httproute.yaml
+  - networkpolicy.yaml
 # Image Updater rewrites the newTag of this entry
-# when a newer image is pushed to Docker Hub.
+# when a newer image is pushed to GHCR.
 images:
   - name: ghcr.io/traipoap/local-k8s-ai-agent
     newTag: 7fd6cb0

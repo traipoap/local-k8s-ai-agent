@@ -1,0 +1,55 @@
+# NetworkPolicy for the API pod.
+#
+# NOTE: enforcement requires a CNI that supports NetworkPolicy (calico/cilium/etc).
+# With flannel (k3s default) this manifest is accepted but NOT enforced —
+# check your CNI before relying on it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ai-devops-api
+  namespace: ai-devops
+spec:
+  podSelector:
+    matchLabels:
+      app: ai-devops-api
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Only the Gateway (istio-system) may reach the API pod
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+  egress:
+    # DNS (CoreDNS)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Ollama (same namespace)
+    - to:
+        - podSelector:
+            matchLabels:
+              app: ollama
+      ports:
+        - port: 11434
+          protocol: TCP
+    # Kubernetes API server — used by /diagnose.
+    # TODO: adjust CIDRs to your actual service CIDR
+    # (check: kubectl get svc kubernetes -o jsonpath='{.spec.clusterIP}')
+    - to:
+        - ipBlock:
+            cidr: 10.43.0.0/16 # k3s default service CIDR
+        - ipBlock:
+            cidr: 10.96.0.0/12 # kubeadm/kind default service CIDR
+      ports:
+        - port: 443
+          protocol: TCP
+        - port: 6443
+          protocol: TCP
