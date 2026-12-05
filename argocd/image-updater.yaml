@@ -12,7 +12,7 @@ spec:
     gitConfig:
       repository: "git@github.com:traipoap/local-k8s-ai-agent.git"
       branch: main
-      writeBackTarget: "kustomization:/k8s"
+      writeBackTarget: "kustomization:."
   applicationRefs:
     - namePattern: "local-k8s-ai-agent"
       images:
