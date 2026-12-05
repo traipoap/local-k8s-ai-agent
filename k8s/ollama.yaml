@@ -13,6 +13,8 @@ spec:
       labels:
         app: ollama
     spec:
+      securityContext:
+        readOnlyRootFilesystem: true
       nodeName: worker-1
       runtimeClassName: nvidia
       initContainers:
@@ -25,6 +27,8 @@ spec:
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
+          securityContext:
+            readOnlyRootFilesystem: true
       containers:
         - name: ollama
           image: ollama/ollama:latest
@@ -40,6 +44,8 @@ spec:
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
+          securityContext:
+            readOnlyRootFilesystem: true
       volumes:
         - name: ollama-data
           persistentVolumeClaim:
