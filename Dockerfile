@@ -4,13 +4,15 @@
 #   docker pull python:3.12-slim
 #   docker image inspect --format '{{index .RepoDigests 0}}' python:3.12-slim
 #   then change the FROM line to: python:3.12-slim@sha256:<digest>
-FROM python:3.12-slim
+FROM python:3.13.18-slim
 
 WORKDIR /app
 
 # Install dependencies first to leverage Docker layer caching
 COPY app/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt \
+    && apt-get update && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 # Copy application code (main.py + static/)
 COPY app/ .
