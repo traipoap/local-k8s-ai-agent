@@ -269,17 +269,10 @@ jobs:
           fi
           echo "tag=$SHA_TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
       - name: Build image for scanning
         run: |
-          docker buildx build \
-            --platform linux/amd64 \
-            --load \
-            --provenance mode=false \
-            --sbom=false \
-            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .
+          docker build -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} \
+          --provenance=false --sbom=false --platform linux/amd64 .
 
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@v0.36.0
