@@ -1,0 +1,8 @@
+# Default owner for everything — adjust if you add collaborators
+* @traipoap
+
+# Protect deployment manifests: changes need owner review
+/k8s/** @traipoap
+/argocd/** @traipoap
+/.github/** @traipoap
+/Dockerfile @traipoap
