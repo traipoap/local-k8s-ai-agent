@@ -248,7 +248,6 @@ jobs:
       contents: read
       packages: write
       security-events: write
-
     outputs:
       tag: ${{ steps.sha.outputs.tag }}
     steps:
@@ -279,14 +278,13 @@ jobs:
             --load \
             --provenance mode=max \
             --sbom=true \
-            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .
-
-      - name: Run Trivy vulnerability scanner (local image mode)
+            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .Z
+      - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'image'
           scan-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
-          format: 'sarif'
+          format: 'table'
           output: 'trivy-results.sarif'
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
