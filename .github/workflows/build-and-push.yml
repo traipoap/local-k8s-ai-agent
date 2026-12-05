@@ -154,7 +154,7 @@ jobs:
         run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build and push image
+    name: Build image
     needs:
       - gitleaks
       - merge-to-main
