@@ -8,4 +8,5 @@ resources:
 # when a newer image is pushed to Docker Hub.
 images:
   - name: ghcr.io/traipoap/local-k8s-ai-agent
-    newTag: db939ff
+    newTag: 7fd6cb0
+    newName: ghcr.io/traipoap/local-k8s-ai-agent
