@@ -17,6 +17,13 @@ on:
       - 'Dockerfile'
       - '.github/workflows/build-and-push.yml'
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      push:
+        required: false
+        type: boolean
+        default: true
+        description: Push images/artifacts to GHCR (set false for pull_request builds)
 
 # Serialize runs per branch so rapid pushes to develop don't race on main
 concurrency:
@@ -36,7 +43,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Checkout code with full history
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -53,7 +60,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -82,7 +89,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -103,7 +110,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install conftest
         run: go install github.com/open-policy-agent/conftest@latest
@@ -135,7 +142,7 @@ jobs:
       main_sha: ${{ steps.rev.outputs.sha }}
     steps:
       - name: Checkout main branch
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
@@ -175,13 +182,19 @@ jobs:
     permissions:
       contents: read
       packages: write
+      security-events: write
+
     outputs:
       tag: ${{ steps.sha.outputs.tag }}
     steps:
       - name: Checkout main at target commit
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: main
+
+      - name: Log in to GHCR
+        if: inputs.push
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
 
       - name: Compute 7-char SHA tag
         id: sha
@@ -192,24 +205,17 @@ jobs:
           fi
           echo "tag=$SHA_TAG" >> "$GITHUB_OUTPUT"
 
-      - name: Set up QEMU for cross-arch builds
-        uses: docker/setup-qemu-action@v3
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # Build amd64 into the docker daemon so trivy can scan it BEFORE anything
-      # reaches the registry. arm64 layers are not scanned (same Debian base +
-      # pure-Python deps => identical vuln surface in practice).
       - name: Build image for scanning (amd64, load into daemon)
         run: |
           docker buildx build \
             --platform linux/amd64 \
-            --load \
-            -t local-scan:${{ steps.sha.outputs.tag }} .
+            --provenance mode=max \
+            --sbom=true \
+            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} .
 
-      # Gate: fail the run on CRITICAL/HIGH findings with available fixes —
-      # nothing is pushed to GHCR unless this passes.
       - name: Trivy scan (gate — blocks push on findings)
         run: |
           docker run --rm \
@@ -218,41 +224,8 @@ jobs:
             --severity CRITICAL,HIGH \
             --exit-code 1 \
             --ignore-unfixed \
-            local-scan:${{ steps.sha.outputs.tag }}
+            ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
 
-      - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-
-      # Only reached when the scan gate passed. amd64 layers are cached from
-      # the scan build; arm64 is built here.
-      - name: Build and push multi-arch (linux/amd64 + linux/arm64)
-        run: |
-          docker buildx build \
-            --platform linux/amd64,linux/arm64 \
-            --provenance mode=max \
-            --sbom=true \
-            -t ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }} \
-            --push .
-
-      # Scan local image before push — if the gate fails, push is skipped.
-      - name: Run Trivy vulnerability scanner (local image mode)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: 'image'
-          scan-ref: ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-          severity: 'HIGH,CRITICAL'
-          ignore-unfixed: true
-          vuln-type: 'os,library'
-          timeout: '10m'
-          # Block push on fixable HIGH/CRITICAL; set exit-code: '0' for report-only.
-          exit-code: '1'
-          limit-severities-for-sarif: true
-
-      # Trivy writes runs[].automationDetails.id, which overrides upload-sarif's
-      # `category`. Remove it so the unique category below is used (otherwise the
-      # second upload in this job is aborted as a duplicate tool/category).
       - name: Normalize SARIF category (main image)
         if: (success() || failure()) && hashFiles('trivy-results.sarif') != ''
         run: |
@@ -260,8 +233,6 @@ jobs:
           mv trivy-results.sarif.tmp trivy-results.sarif
 
       - name: Upload Trivy results to GitHub Security tab
-        # SARIF upload needs security-events: write, which Dependabot/fork PRs
-        # do not get (read-only token). Skip there instead of failing the job.
         if: >-
           (success() || failure()) &&
           hashFiles('trivy-results.sarif') != '' &&
@@ -273,25 +244,16 @@ jobs:
           sarif_file: trivy-results.sarif
           category: trivy-${{ inputs.service }}
 
-      - name: Push image
+      - name: Build and push (linux/amd64)
         if: success() && inputs.push
-        run: docker push ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
-
-      - name: Summary
         run: |
-          {
-            echo "### Image pushed"
-            echo ""
-            echo "\`ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}\`"
-            echo ""
-            echo "ArgoCD Image Updater should pick this up within ~2 minutes and update \`k8s/kustomization.yaml\`."
-          } >> "$GITHUB_STEP_SUMMARY"
+          docker push ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
 
   sign:
     name: Cosign sign (keyless OIDC)
     needs:
       - build
-    if: needs.build.result == 'success' && needs.scan.result == 'success'
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
