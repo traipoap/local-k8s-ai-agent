@@ -44,8 +44,6 @@ spec:
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
-          securityContext:
-            readOnlyRootFilesystem: true
       volumes:
         - name: ollama-data
           persistentVolumeClaim:
