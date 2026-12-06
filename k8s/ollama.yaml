@@ -21,7 +21,7 @@ spec:
           command:
             - sh
             - -c
-            - "ollama serve & sleep 5 && ollama pull mistral && pkill ollama"
+            - "ollama serve & sleep 5 && ollama pull qwen3.5:4b && pkill ollama"
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
