@@ -32,11 +32,11 @@ spec:
             - containerPort: 11434
           resources:
             requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
               memory: "1Gi"
               cpu: "1"
-            limits:
-              memory: "2Gi"
-              cpu: "2"
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
