@@ -21,7 +21,7 @@ spec:
           command:
             - sh
             - -c
-            - "ollama serve & sleep 5 && ollama pull qwen3.5:4b && pkill ollama"
+            - "ollama serve & sleep 5 && ollama pull mistral && pkill ollama"
           volumeMounts:
             - name: ollama-data
               mountPath: /root/.ollama
@@ -32,10 +32,10 @@ spec:
             - containerPort: 11434
           resources:
             requests:
-              memory: "2Gi"
+              memory: "1Gi"
               cpu: "1"
             limits:
-              memory: "4Gi"
+              memory: "2Gi"
               cpu: "2"
           volumeMounts:
             - name: ollama-data
