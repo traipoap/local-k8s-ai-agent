@@ -58,10 +58,11 @@ which also made the Image-Updater bump the tag and **restart pods for nothing**.
 **Rule of thumb:** pay for checks proportionally to what changed; gitleaks stays the
 always-on gate because a secret can hide in *any* file.
 
-Note: a job that is *skipped* does not block its dependents in GitHub Actions —
-only *failed/canceled* jobs do. That is why `merge` can safely `needs` the
-conditionally-skipped `test`/`audit`/`sonar` while `build` must check their results
-explicitly (`success || skipped`).
+**Note:** in GitHub Actions a needed job that was *skipped* auto-skips the
+dependent job **by default**. The merge job therefore opts out with `always()`
+and then explicitly allows each gate to be `success` *or* `skipped` (manifest-only
+runs) — a *failed* gate still blocks the merge. The build job uses the same
+`always() + (success || skipped)` pattern.
 
 ### 3.2 Merge, then build at the exact SHA
 

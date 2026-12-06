@@ -306,8 +306,9 @@ jobs:
 
   merge-to-main:
     name: Merge develop into main
-    # Skipped gates (manifest-only runs) do NOT block the merge — gitleaks is
-    # the always-on gate. Build decides on changes.image_changed itself.
+    # always() is REQUIRED: a needed job that was SKIPPED auto-skips the
+    # dependent job by default. We opt out and allow each gate to be
+    # success OR skipped (manifest-only runs) — a FAILED gate still blocks.
     needs:
       - changes
       - gitleaks
@@ -315,7 +316,15 @@ jobs:
       - audit
       # - iac-and-k8s-check
       - sonarqube
-    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    if: >-
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/develop' &&
+      needs.changes.result == 'success' &&
+      needs.gitleaks.result == 'success' &&
+      (needs.test.result == 'success' || needs.test.result == 'skipped') &&
+      (needs.audit.result == 'success' || needs.audit.result == 'skipped') &&
+      (needs.sonarqube.result == 'success' || needs.sonarqube.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
