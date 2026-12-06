@@ -14,9 +14,7 @@ spec:
         app: ollama
     spec:
       securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
+        allowPrivilegeEscalation: false
       nodeName: worker-1
       runtimeClassName: nvidia
       initContainers:
