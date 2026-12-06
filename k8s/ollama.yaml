@@ -13,8 +13,6 @@ spec:
       labels:
         app: ollama
     spec:
-      securityContext:
-        allowPrivilegeEscalation: false
       nodeName: worker-1
       runtimeClassName: nvidia
       initContainers:
