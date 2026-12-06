@@ -5,6 +5,8 @@ on:
     branches:
       - develop
       - main
+    # Ignore noisy PR events (closed, labeled, ...); only code-affecting ones
+    types: [opened, synchronize, reopened]
   push:
     branches:
       - develop
@@ -12,6 +14,7 @@ on:
     paths:
       - 'app/**'
       - 'argocd/**'
+      - 'k8s/**'
       - 'policy/**'
       - 'Dockerfile'
       - '.github/workflows/build-and-push.yml'
@@ -30,11 +33,22 @@ jobs:
   gitleaks:
     name: Gitleaks Secret Scan
     runs-on: ubuntu-latest
+    # Skip image-updater write-back commits (they only bump k8s/kustomization.yaml on main)
     if: >-
-      github.event_name != 'pull_request' ||
+      !(
+        github.event_name == 'push' &&
+        (
+          github.event.head_commit.message ~ /^image-updater/ ||
+          github.event.head_commit.author.name == 'image-updater' ||
+          contains(github.event.head_commit.message, 'automatic update of')
+        )
+      ) &&
       (
-        github.event.pull_request.user.login != 'dependabot[bot]' &&
-        github.event.pull_request.head.repo.full_name == github.repository
+        github.event_name != 'pull_request' ||
+        (
+          github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        )
       )
     timeout-minutes: 10
     permissions:
@@ -54,11 +68,22 @@ jobs:
   test:
     name: Test (pytest + ruff)
     runs-on: ubuntu-latest
+    # Skip image-updater write-back commits (they only bump k8s/kustomization.yaml on main)
     if: >-
-      github.event_name != 'pull_request' ||
+      !(
+        github.event_name == 'push' &&
+        (
+          github.event.head_commit.message ~ /^image-updater/ ||
+          github.event.head_commit.author.name == 'image-updater' ||
+          contains(github.event.head_commit.message, 'automatic update of')
+        )
+      ) &&
       (
-        github.event.pull_request.user.login != 'dependabot[bot]' &&
-        github.event.pull_request.head.repo.full_name == github.repository
+        github.event_name != 'pull_request' ||
+        (
+          github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        )
       )
     timeout-minutes: 10
     permissions:
@@ -80,7 +105,9 @@ jobs:
         run: pip install -r app/requirements.txt -r app/requirements-dev.txt
 
       - name: Ruff lint
-        run: ruff check --fix app/
+        # No --fix in CI: auto-fixable issues must fail loudly here,
+        # not pass silently (a local `ruff check` would flag them)
+        run: ruff check app/
 
       - name: Pytest with coverage
         working-directory: app
@@ -89,11 +116,22 @@ jobs:
   audit:
     name: Dependency audit (pip-audit)
     runs-on: ubuntu-latest
+    # Skip image-updater write-back commits (they only bump k8s/kustomization.yaml on main)
     if: >-
-      github.event_name != 'pull_request' ||
+      !(
+        github.event_name == 'push' &&
+        (
+          github.event.head_commit.message ~ /^image-updater/ ||
+          github.event.head_commit.author.name == 'image-updater' ||
+          contains(github.event.head_commit.message, 'automatic update of')
+        )
+      ) &&
       (
-        github.event.pull_request.user.login != 'dependabot[bot]' &&
-        github.event.pull_request.head.repo.full_name == github.repository
+        github.event_name != 'pull_request' ||
+        (
+          github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        )
       )
     timeout-minutes: 10
     permissions:
@@ -111,9 +149,12 @@ jobs:
         run: pip install pip-audit
 
       - name: Audit dependencies
-        run: pip-audit -r app/requirements.txt
+        run: pip-audit -r app/requirements.txt -r app/requirements-dev.txt
 
   iac-and-k8s-check:
+      # Disabled (Trivy config findings to address first). When re-enabling:
+      # add the image-updater push guard used by the other jobs below, and put
+      # it back into merge-to-main / build needs.
       if: false
       name: "Dockerfile & Kustomize Scan"
       runs-on: ubuntu-latest
@@ -121,7 +162,7 @@ jobs:
         contents: read
       steps:
         - name: Checkout repository
-          uses: actions/checkout@v6
+          uses: actions/checkout@v7
 
         - name: Validate Kustomize manifests
           run: kubectl kustomize k8s/ > /dev/null
@@ -129,6 +170,8 @@ jobs:
         - name: Scan Dockerfile & K8s manifests with Trivy
           uses: aquasecurity/trivy-action@v0.36.0
           with:
+            # Pin scanner version to match the image scan in the build job
+            version: 'v0.77.0'
             scan-type: config
             scan-ref: .
             severity: CRITICAL,HIGH
@@ -140,7 +183,16 @@ jobs:
     timeout-minutes: 15
     # Dependabot and fork PRs run with a read-only token and no repo secrets,
     # so SONAR_TOKEN is empty there. Skip the job instead of failing the check.
+    # Image-updater write-back commits (tag bumps on main) are skipped too.
     if: >-
+      !(
+        github.event_name == 'push' &&
+        (
+          github.event.head_commit.message ~ /^image-updater/ ||
+          github.event.head_commit.author.name == 'image-updater' ||
+          contains(github.event.head_commit.message, 'automatic update of')
+        )
+      ) &&
       (github.event_name != 'pull_request' ||
         (github.event.pull_request.user.login != 'dependabot[bot]' &&
         github.event.pull_request.head.repo.full_name == github.repository))
@@ -187,7 +239,8 @@ jobs:
 
       # WARN mode on purpose: existing findings (e.g. ollama :latest tag) are
       # visible without blocking CD. Flip to --on-fail fail once addressed,
-      # then add this job to merge-to-main/build needs.
+      # then add this job to merge-to-main/build needs (and give it the
+      # image-updater push guard the other jobs carry).
       - name: Evaluate policies
         run: conftest test rendered.yaml --policy policy/ --on-fail warn
 
@@ -222,9 +275,11 @@ jobs:
           git merge origin/develop --no-edit -m "chore: merge develop into main"
           git push origin main
 
+      # Full SHA: build checks this exact commit out, so tag and content
+      # can never diverge even under interleaved pushes
       - name: Record merged main SHA
         id: rev
-        run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build, Scan and Push image
@@ -233,15 +288,31 @@ jobs:
       - merge-to-main
       - test
       - audit
+      - sonarqube
+      # - iac-and-k8s-check  (job is disabled with if: false — re-add when re-enabled)
+    # Build only when every gate passed. For direct main pushes, skip commits
+    # created by the merge bot (the develop run already built that exact
+    # content) and image-updater tag-bump write-backs (rebuilding would mint
+    # yet another tag and loop forever).
     if: >-
       always() &&
       needs.gitleaks.result == 'success' &&
       needs.test.result == 'success' &&
       needs.audit.result == 'success' &&
+      needs.sonarqube.result == 'success' &&
       (
         needs.merge-to-main.result == 'success' ||
         github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        (
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' &&
+          github.actor != 'github-actions[bot]' &&
+          !(
+            github.event.head_commit.message ~ /^image-updater/ ||
+            github.event.head_commit.author.name == 'image-updater' ||
+            contains(github.event.head_commit.message, 'automatic update of')
+          )
+        )
       )
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -253,10 +324,13 @@ jobs:
     outputs:
       tag: ${{ steps.sha.outputs.tag }}
     steps:
-      - name: Checkout main at target commit
+      # Always check out the exact commit the tag will be derived from:
+      # the merged SHA (develop), the pushed SHA (main), else main HEAD.
+      # Checking out a moving branch could let tag and content diverge.
+      - name: Checkout exact commit
         uses: actions/checkout@v7
         with:
-          ref: main
+          ref: ${{ needs.merge-to-main.outputs.main_sha || (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.sha) || 'main' }}
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
@@ -264,11 +338,11 @@ jobs:
       - name: Compute 7-char SHA tag
         id: sha
         run: |
-          SHA_TAG="${{ needs.merge-to-main.outputs.main_sha }}"
-          if [ -z "$SHA_TAG" ]; then
-            SHA_TAG=$(git rev-parse --short=7 HEAD)
+          SHA="${{ needs.merge-to-main.outputs.main_sha }}"
+          if [ -z "$SHA" ]; then
+            SHA=$(git rev-parse HEAD)
           fi
-          echo "tag=$SHA_TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=${SHA:0:7}" >> "$GITHUB_OUTPUT"
 
       - name: Build image for scanning
         run: |
