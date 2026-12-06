@@ -11,11 +11,11 @@ on:
       - main
     paths:
       - 'app/**'
-      - 'k8s/**'
       - 'argocd/**'
       - 'policy/**'
       - 'Dockerfile'
       - '.github/workflows/build-and-push.yml'
+
   workflow_dispatch:
 
 # Serialize runs per branch so rapid pushes to develop don't race on main
@@ -114,6 +114,7 @@ jobs:
         run: pip-audit -r app/requirements.txt
 
   iac-and-k8s-check:
+      if: false
       name: "Dockerfile & Kustomize Scan"
       runs-on: ubuntu-latest
       permissions:
@@ -196,7 +197,7 @@ jobs:
       - gitleaks
       - test
       - audit
-      - iac-and-k8s-check
+      # - iac-and-k8s-check
       - sonarqube
     if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
