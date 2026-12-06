@@ -11,11 +11,11 @@ on:
       - main
     paths:
       - 'app/**'
-      - 'k8s/**'
       - 'argocd/**'
       - 'policy/**'
       - 'Dockerfile'
       - '.github/workflows/build-and-push.yml'
+
   workflow_dispatch:
 
 # Serialize runs per branch so rapid pushes to develop don't race on main
