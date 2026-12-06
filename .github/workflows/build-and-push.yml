@@ -323,6 +323,7 @@ jobs:
       security-events: write
     outputs:
       tag: ${{ steps.sha.outputs.tag }}
+      digest_ref: ${{ steps.digest.outputs.digest_ref }}
     steps:
       # Always check out the exact commit the tag will be derived from:
       # the merged SHA (develop), the pushed SHA (main), else main HEAD.
@@ -361,7 +362,10 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           exit-code: '1'
-          limit-severities-for-sarif: true
+          # Put ALL severities into the SARIF so every CVE is visible in the
+          # Security > Code scanning tab; the gate itself stays at
+          # HIGH/CRITICAL (severity + exit-code above)
+          limit-severities-for-sarif: false
 
       - name: Validate & normalize Trivy SARIF
         if: always() && hashFiles('trivy-results.sarif') != ''
@@ -399,6 +403,15 @@ jobs:
         run: |
           docker push ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }}
 
+      - name: Capture image digest
+        # RepoDigests only exists after the push. Sign this exact digest so the
+        # signature can never point at a different image than the one shipped.
+        id: digest
+        if: success()
+        run: |
+          REF="$(docker inspect --format='{{index .RepoDigests 0}}' ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ steps.sha.outputs.tag }})"
+          echo "digest_ref=$REF" >> "$GITHUB_OUTPUT"
+
   sign:
     name: Cosign sign (keyless OIDC)
     needs:
@@ -409,9 +422,18 @@ jobs:
     permissions:
       id-token: write
       contents: read
+      packages: write # needed to push the signature manifest to GHCR
     steps:
+      # Keyless signing still needs registry credentials to UPLOAD the
+      # signature — the build job's docker login does not carry over to this
+      # runner (that was the cause of the UNAUTHORIZED error)
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
       - name: Install cosign
         uses: sigstore/cosign-installer@v4.1.4
 
-      - name: Sign image
-        run: cosign sign --yes ghcr.io/${{ github.repository_owner }}/local-k8s-ai-agent:${{ needs.build.outputs.tag }}
+      - name: Sign image by digest
+        # Digest (not tag) so cosign can never sign a different image than
+        # intended, and to silence the tag-vs-digest warning
+        run: cosign sign --yes "${{ needs.build.outputs.digest_ref }}"
