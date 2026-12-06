@@ -373,6 +373,22 @@ jobs:
           jq 'del(.runs[].automationDetails.id)' trivy-results.sarif > trivy-results.sarif.tmp
           mv trivy-results.sarif.tmp trivy-results.sarif
 
+      - name: Summarize SARIF findings (ground truth for the Security tab)
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        run: |
+          COUNT=$(jq '.runs[0].results | length' trivy-results.sarif)
+          echo "=== SARIF results count: $COUNT ==="
+          if [ "$COUNT" -gt 0 ]; then
+            echo "=== Findings (ruleId | level | target) ==="
+            jq -r '.runs[0].results[]? |
+              [(.ruleId // "?"), (.level // "?"),
+               (.locations[0].physicalLocation.artifactLocation.uri // "?")]
+              | @tsv' trivy-results.sarif | sort -u | head -100
+          else
+            echo "!!! SARIF is EMPTY — the gate failed but there is nothing to display."
+            echo "Check the Trivy log above for the real cause (secret scan / error)."
+          fi
+
       - name: Upload Trivy results to GitHub Security tab
         if: >-
           always() &&
