@@ -32,10 +32,10 @@ spec:
             - containerPort: 11434
           resources:
             requests:
-              memory: "1Mi"
+              memory: "512Mi"
               cpu: "256m"
             limits:
-              memory: "2Gi"
+              memory: "1Gi"
               cpu: "500m"
           volumeMounts:
             - name: ollama-data
