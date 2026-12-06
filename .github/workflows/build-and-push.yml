@@ -362,10 +362,10 @@ jobs:
           ignore-unfixed: true
           vuln-type: 'os,library'
           exit-code: '1'
-          # Put ALL severities into the SARIF so every CVE is visible in the
-          # Security > Code scanning tab; the gate itself stays at
-          # HIGH/CRITICAL (severity + exit-code above)
-          limit-severities-for-sarif: false
+          # Keep true: the gate must fail ONLY on unfixed HIGH/CRITICAL.
+          # (false broadens the gate scan to ALL severities → it fails on
+          # LOW/MEDIUM too, which is not what we want as a release gate)
+          limit-severities-for-sarif: true
 
       - name: Validate & normalize Trivy SARIF
         if: always() && hashFiles('trivy-results.sarif') != ''
