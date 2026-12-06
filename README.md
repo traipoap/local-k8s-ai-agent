@@ -81,6 +81,7 @@ graph TD
 
 **CI/CD automation**
 - [Step 16 - Automate Docker builds (optional, recommended)](#step-16---automate-docker-builds-optional-recommended)
+- [CI/CD pipeline design & optimizations](docs/ci-cd-pipeline.md) (what runs when, and why)
 
 **Reference**
 - [GitOps Workflow](#gitops-workflow)
@@ -556,6 +557,8 @@ graph LR
 ```
 
 > **Why two pieces?** It's a classic platform engineering separation of concerns: **CI** builds artefacts, **CD** decides what runs in production. Image Updater is the tiny "promotion" robot in between - it watches the registry and updates Git, which is your single source of truth. The deploy step is unchanged - ArgoCD still syncs from Git, just like before.
+
+> 🔍 **Going deeper?** The full pipeline design — scope detection (manifest-only changes skip tests *and* rebuilds), exact-SHA builds, the image-updater loop guard, Trivy/cosign gate semantics — is documented in [docs/ci-cd-pipeline.md](docs/ci-cd-pipeline.md).
 
 ### 16a - Create a Docker Hub access token
 
