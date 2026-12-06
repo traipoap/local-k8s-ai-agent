@@ -13,5 +13,5 @@ resources:
 # when a newer image is pushed to GHCR.
 images:
   - name: ghcr.io/traipoap/local-k8s-ai-agent
-    newTag: 51ca8fd
+    newTag: e2206ea
     newName: ghcr.io/traipoap/local-k8s-ai-agent
