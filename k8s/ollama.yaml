@@ -13,11 +13,6 @@ spec:
       labels:
         app: ollama
     spec:
-      securityContext:
-        runAsNonRoot: true
-        runAsUser: 10001
-        runAsGroup: 10001
-        readOnlyRootFilesystem: true
       nodeName: worker-1
       runtimeClassName: nvidia
       initContainers:
@@ -37,10 +32,10 @@ spec:
             - containerPort: 11434
           resources:
             requests:
-              memory: "2Gi"
+              memory: "1Gi"
               cpu: "1"
             limits:
-              memory: "4Gi"
+              memory: "2Gi"
               cpu: "2"
           volumeMounts:
             - name: ollama-data

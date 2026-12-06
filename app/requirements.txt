@@ -1,5 +1,5 @@
-fastapi==0.165.1
-uvicorn[standard]==0.32.0
-httpx==0.27.0
-pydantic==2.9.0
-kubernetes==31.0.0
+fastapi==0.165.2
+uvicorn[standard]==0.55.0
+httpx==0.29.0
+pydantic==2.14.4
+kubernetes==37.0.3

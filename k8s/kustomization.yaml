@@ -1,5 +1,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+metadata:
+  # Must match manifestTargets.kustomize.name in argocd/image-updater.yaml
+  name: ghcr.io/traipoap/local-k8s-ai-agent
 resources:
   - namespace.yaml
   - ollama.yaml
