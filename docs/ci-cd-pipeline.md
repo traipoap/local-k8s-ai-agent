@@ -10,7 +10,7 @@ reintroduce a bug that is already guarded against.
 | Trigger | Jobs that run | Result |
 |---|---|---|
 | PR (same repo) | `changes`, `gitleaks`, + `test`/`audit`/`sonar` **only if `app/` changed** | Checks only — never builds or merges |
-| PR (dependabot / fork) | nothing (all guarded) | Read-only token can't use secrets, so skip instead of fail |
+| PR (dependabot / fork) | `changes` only (all gates guarded) | Read-only token can't use secrets, so skip instead of fail |
 | Push to `develop` — `app/` changed | `changes`, `gitleaks`, `test`, `audit`, `sonar`, `merge`, `build`, `sign` | Full pipeline → new image → deploy |
 | Push to `develop` — only `k8s/`/`argocd/`/`docs/` | `changes`, `gitleaks`, `merge` | **Manifests reach `main`; ArgoCD auto-syncs them. No rebuild, no pod restart.** |
 | Push to `main` (human hotfix) | full pipeline + `build` | Emergency path, always builds |
@@ -73,6 +73,9 @@ runs) — a *failed* gate still blocks the merge. The build job uses the same
 tag = first 7 chars of the exact commit that was checked out
 ```
 
+(`workflow_dispatch` has neither a merge SHA nor a pushed SHA — it checks out the
+current HEAD of `main`.)
+
 **Why:** checking out a moving branch while tagging an older SHA is a race — with
 interleaved pushes the image could carry a *different commit's* code than its tag
 claims. Exact-SHA checkout makes tag ↔ content divergence impossible.
@@ -120,18 +123,30 @@ re-pushes cancel the older run (no wasted minutes).
 |---|---|---|
 | `severity` | `HIGH,CRITICAL` | gate threshold |
 | `ignore-unfixed` | `true` | CVEs already fixed upstream don't block |
+| `vuln-type` | `os,library` | gate only OS + language-package CVEs (not secrets/misconfigs) |
+| `version` | `v0.77.0` | pinned scanner → reproducible results across runs |
 | `exit-code` | `1` | fail the build on findings |
 | **`limit-severities-for-sarif`** | **`true`** | ⚠️ **keep true** |
 
 ⚠️ **Do not set `limit-severities-for-sarif: false` to "see all CVEs in the
-Security tab".** It broadens the gate scan to *all* severities, so the build fails
+Security tab."** It broadens the gate scan to *all* severities, so the build fails
 on harmless LOW/MEDIUM findings. The SARIF (and therefore the Security tab) contains
 exactly the HIGH/CRITICAL set that gates the release — which is what you want to
 see there. If a clean image shows no alerts, that is correct.
 
 The SARIF is uploaded with `if: always()` so findings are visible in the Security
 tab even when the gate fails; `success()` on the push step guarantees a failed
-scan never publishes an image.
+scan never publishes an image. Three supporting steps (each keyed on the SARIF
+file existing):
+
+- **Validate & normalize** — `jq 'del(.runs[].automationDetails.id)'`: GitHub
+  rejects SARIF that still carries Trivy's `automationDetails` fields.
+- **Summarize SARIF findings** — prints the result count + CVE list of the exact
+  file being uploaded, so the job log always shows what the Security tab should
+  display (and says so loudly if the SARIF is unexpectedly empty).
+- **Print vulnerability table** — an informational Trivy re-scan (warm cache)
+  rendering the blocking findings as a readable table. It deliberately has **no**
+  `exit-code`, so it can never fail the run by itself.
 
 ### 3.7 Cosign (keyless OIDC) — and why the sign job has its own login
 
@@ -139,9 +154,14 @@ scan never publishes an image.
   over. Keyless signing still needs registry credentials to *upload the signature
   manifest*, so the sign job does its own `docker login` and declares
   `packages: write`.
-- Signing is done **by digest** (`image@sha256:…` captured from the push), not by
-  tag — cosign warns that tag-based signing can sign a different image than intended.
-  `id-token: write` (not `GITHUB_TOKEN`) is what makes keyless Fulcio OIDC work.
+- Signing is done **by digest**, not by tag — cosign warns that tag-based signing
+  can sign a different image than intended. The digest comes from
+  `docker inspect` → `RepoDigests`, captured **after** the push (the registry
+  assigns it) and passed to `sign` as the `digest_ref` output of the build job.
+- `id-token: write` is what enables keyless Fulcio OIDC; cosign itself is pinned
+  (`sigstore/cosign-installer@v4.1.4`).
+- `sign` needs `build` **without** `always()` — a skipped build auto-skips the
+  signing, which is exactly what we want (no signature without a new image).
 
 ## 4. The ArgoCD Image-Updater CD loop
 
@@ -179,21 +199,28 @@ If the GHCR image is ever made **private**, the updater needs
 
 ## 6. Disabled jobs — how to re-enable
 
-Both are parked with `if: false` on purpose. When re-enabling:
+Both are parked with `if: false` on purpose. When re-enabling — follow the
+checklist exactly, a missing `success || skipped` clause reproduces the
+"skipped gate auto-skips the merge" bug:
 
 **`iac-and-k8s-check`** (Dockerfile + Kustomize Trivy config scan)
 1. Remove `if: false`
 2. Add `needs: [changes]` and gate with `needs.changes.outputs.image_changed == 'true'`
-   (it scans `Dockerfile` + `k8s/`)
-3. Add it to `merge-to-main.needs` (gate the merge) — build inherits it transitively
-   if you add it to `build.needs` as well
+   (it scans `Dockerfile` + `k8s/`; manifest-only runs will *skip* it)
+3. Add to `merge-to-main.needs` **and** add to its `if`:
+   `(needs.iac-and-k8s-check.result == 'success' || needs.iac-and-k8s-check.result == 'skipped')`
+4. Add to `build.needs` **and** add `needs.iac-and-k8s-check.result == 'success'`
+   to the build `if` (strict — the build only runs when `image_changed = true`,
+   so the job must have actually run and passed)
 
 **`policy`** (conftest policy-as-code, currently `--on-fail warn`)
 1. Remove `if: false`
 2. Flip `--on-fail warn` → `--on-fail fail` once the existing findings (e.g. ollama
    `:latest` tag) are addressed
-3. Add to `merge-to-main.needs` and `build.needs`, plus the standard `result ==
-   'success'` clause in the build `if`
+3. It evaluates `k8s/` manifests, which the `changes` job does not classify
+   separately — either run it unconditionally (with the standard updater/PR
+   guards), or add a `manifest_changed` output to `changes` and gate on that
+4. Wire it into `merge-to-main` and `build` exactly like `iac-and-k8s-check` above
 
 ## 7. Change-trigger paths
 
