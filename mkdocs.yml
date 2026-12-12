@@ -1,0 +1,7 @@
+site_name: 'local-k8s-ai-agent Documentation'
+
+nav:
+  - Home: index.md
+
+plugins:
+  - techdocs-core

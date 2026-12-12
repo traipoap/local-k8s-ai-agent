@@ -1,0 +1,14 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: local-k8s-ai-agent
+  description: AI Agent running on local Kubernetes cluster with DevSecOps pipeline
+  annotations:
+    # เชื่อมกับ GitHub Repo เพื่อให้ดูโค้ดและสถานะ GitHub Actions CI/CD ได้
+    github.com/project-slug: traipoap/local-k8s-ai-agent
+    backstage.io/techdocs-ref: dir:.
+    backstage.io/kubernetes-id: local-k8s-ai-agent
+spec:
+  type: service
+  lifecycle: production
+  owner: user:traipoap
