@@ -21,6 +21,10 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: istio-system
+    - from:
+        - podSelector:
+            matchLabels:
+              app: ai-devops-api
   egress:
     # DNS (CoreDNS)
     - to:
