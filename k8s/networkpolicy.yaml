@@ -1,8 +1,3 @@
-# NetworkPolicy for the API pod.
-#
-# NOTE: enforcement requires a CNI that supports NetworkPolicy (calico/cilium/etc).
-# With flannel (k3s default) this manifest is accepted but NOT enforced —
-# check your CNI before relying on it.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -12,9 +7,7 @@ spec:
   podSelector: {}
   policyTypes:
     - Ingress
-    - Egress
   ingress:
-    # Only the Gateway (istio-system) may reach the API pod
     - from:
         - namespaceSelector:
             matchLabels:
