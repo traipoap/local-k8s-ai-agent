@@ -9,9 +9,7 @@ metadata:
   name: ai-devops-api
   namespace: ai-devops
 spec:
-  podSelector:
-    matchLabels:
-      app: ai-devops-api
+  podSelector: {}
   policyTypes:
     - Ingress
     - Egress
@@ -21,36 +19,3 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: istio-system
-              
-  egress:
-    # DNS (CoreDNS)
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: kube-system
-      ports:
-        - port: 53
-          protocol: UDP
-        - port: 53
-          protocol: TCP
-    # Ollama (same namespace)
-    - to:
-        - podSelector:
-            matchLabels:
-              app: ollama
-      ports:
-        - port: 11434
-          protocol: TCP
-    # Kubernetes API server — used by /diagnose.
-    # TODO: adjust CIDRs to your actual service CIDR
-    # (check: kubectl get svc kubernetes -o jsonpath='{.spec.clusterIP}')
-    - to:
-        - ipBlock:
-            cidr: 10.43.0.0/16 # k3s default service CIDR
-        - ipBlock:
-            cidr: 10.96.0.0/12 # kubeadm/kind default service CIDR
-      ports:
-        - port: 443
-          protocol: TCP
-        - port: 6443
-          protocol: TCP
