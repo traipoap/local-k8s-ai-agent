@@ -13,7 +13,7 @@ spec:
       labels:
         app: ollama
     spec:
-      nodeName: worker-1
+      nodeName: workernode-01
       runtimeClassName: nvidia
       initContainers:
         - name: pull-model
