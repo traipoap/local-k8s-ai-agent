@@ -52,7 +52,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       imagePullSecrets:
-        - name: github-registry
+        - name: ghcr-registry-secret
       containers:
         - name: api
           image: ghcr.io/traipoap/local-k8s-ai-agent:v3
